@@ -16,6 +16,8 @@ export type Camp = {
   image: string;
   imagePos: string;
   published: boolean;
+  startDate: string; // YYYY-MM-DD or "" (used to schedule reminder emails)
+  endDate: string;
 };
 
 export type Registration = {
@@ -48,7 +50,12 @@ export type Inquiry = {
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
-async function db(): Promise<D1Database> {
+// The hourly job has no web request, so the Worker hands it the bindings directly.
+let injected: { DB: D1Database } | undefined;
+export const useBindings = (env: { DB: D1Database }) => { injected = env; };
+
+export async function db(): Promise<D1Database> {
+  if (injected) return injected.DB;
   const { env } = await getCloudflareContext({ async: true });
   return env.DB;
 }
@@ -76,6 +83,8 @@ const toCamp = (r: EventRow): Camp => ({
   image: String(r.image),
   imagePos: String(r.image_pos),
   published: bool(r.published),
+  startDate: r.start_date ? String(r.start_date) : "",
+  endDate: r.end_date ? String(r.end_date) : "",
 });
 
 export async function listCamps(includeDrafts = false): Promise<Camp[]> {
@@ -125,19 +134,19 @@ export async function saveCamp(input: Omit<Camp, "id"> & { id?: string }) {
   const id = input.id ?? `camp-${uid()}`;
   await d
     .prepare(
-      `INSERT INTO events (id, name, kind, season, location, dates, time_text, ages, price_cents, capacity, sibling_discount_pct, blurb, image, image_pos, published, sort_order)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM events))
+      `INSERT INTO events (id, name, kind, season, location, dates, time_text, ages, price_cents, capacity, sibling_discount_pct, blurb, image, image_pos, published, start_date, end_date, sort_order)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM events))
        ON CONFLICT(id) DO UPDATE SET name = ?2, kind = ?3, season = ?4, location = ?5, dates = ?6, time_text = ?7, ages = ?8, price_cents = ?9,
-         capacity = ?10, sibling_discount_pct = ?11, blurb = ?12, image = ?13, image_pos = ?14, published = ?15`,
+         capacity = ?10, sibling_discount_pct = ?11, blurb = ?12, image = ?13, image_pos = ?14, published = ?15, start_date = ?16, end_date = ?17`,
     )
-    .bind(id, input.name, input.kind, input.season, input.where, input.dates, input.time, input.ages, input.priceCents, input.capacity, input.siblingDiscountPct, input.blurb, input.image, input.imagePos, input.published ? 1 : 0)
+    .bind(id, input.name, input.kind, input.season, input.where, input.dates, input.time, input.ages, input.priceCents, input.capacity, input.siblingDiscountPct, input.blurb, input.image, input.imagePos, input.published ? 1 : 0, input.startDate || null, input.endDate || null)
     .run();
   return id;
 }
 
 type NewRegistration = Omit<Registration, "id" | "createdAt" | "status">;
 
-// Demo checkout: records a paid registration with no card charge. Stripe replaces this in phase 4.
+// Demo checkout (local dev and branch previews only): records a paid registration with no card charge.
 export async function addRegistration(r: NewRegistration): Promise<Registration> {
   const d = await db();
   const id = uid();
@@ -187,7 +196,7 @@ export async function listRegistrations(campId?: string): Promise<Registration[]
   }));
 }
 
-// Marks a registration refunded in the database. Phase 4 also calls Stripe's refund API first.
+// Marks a registration refunded in the database (the caller refunds the card in Stripe first).
 export async function refundRegistration(id: string) {
   await (await db()).prepare("UPDATE registrations SET status = 'refunded' WHERE id = ? AND status = 'paid'").bind(id).run();
 }
@@ -215,4 +224,92 @@ export async function listInquiries(): Promise<Inquiry[]> {
 
 export async function toggleInquiry(id: string) {
   await (await db()).prepare("UPDATE inquiries SET done = 1 - done WHERE id = ?").bind(id).run();
+}
+
+// ---- Stripe checkout: a pending registration holds seats for 30 minutes until the card payment completes ----
+
+const HOLD_MINUTES = 31;
+
+export async function addPendingRegistration(r: NewRegistration): Promise<Registration> {
+  const d = await db();
+  const id = uid();
+  const createdAt = new Date().toISOString();
+  const holdUntil = new Date(Date.now() + HOLD_MINUTES * 60_000).toISOString();
+  await d.batch([
+    d
+      .prepare(
+        `INSERT INTO registrations (id, event_id, status, parent_name, parent_email, parent_phone, emergency_name, emergency_phone, pickup, text_opt_in, photo_consent, waiver_signed_at, total_cents, hold_expires_at, created_at)
+         VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(id, r.campId, r.parentName, r.parentEmail, r.parentPhone, r.emergencyName, r.emergencyPhone, r.pickup, r.textOptIn ? 1 : 0, r.photoConsent, r.waiverSigned ? createdAt : null, r.totalCents, holdUntil, createdAt),
+    ...r.campers.map((c, i) =>
+      d.prepare("INSERT INTO campers (id, registration_id, first, last, age, notes, position) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(uid(), id, c.first, c.last, c.age, c.notes, i),
+    ),
+  ]);
+  return { ...r, id, createdAt, status: "pending" };
+}
+
+export async function setCheckoutSession(id: string, sessionId: string) {
+  await (await db()).prepare("UPDATE registrations SET stripe_session_id = ? WHERE id = ?").bind(sessionId, id).run();
+}
+
+/** Gives the seats back right away (checkout could not be started). */
+export async function cancelPending(id: string) {
+  await (await db()).prepare("UPDATE registrations SET status = 'expired' WHERE id = ? AND status = 'pending'").bind(id).run();
+}
+
+/** Marks a registration paid. True only the first time (so the confirmation email goes out once). */
+export async function markPaid(id: string, paymentIntent: string | null): Promise<boolean> {
+  const r = await (await db())
+    .prepare("UPDATE registrations SET status = 'paid', stripe_payment_intent = COALESCE(?, stripe_payment_intent) WHERE id = ? AND status IN ('pending', 'expired')")
+    .bind(paymentIntent, id)
+    .run();
+  return (r.meta.changes ?? 0) > 0;
+}
+
+export async function expireSession(id: string) {
+  await cancelPending(id);
+}
+
+/** Records a Stripe event id. False if we've already handled it. */
+export async function claimStripeEvent(eventId: string, type: string): Promise<boolean> {
+  const r = await (await db()).prepare("INSERT OR IGNORE INTO stripe_events (event_id, type) VALUES (?, ?)").bind(eventId, type).run();
+  return (r.meta.changes ?? 0) > 0;
+}
+
+export async function getRegistration(id: string): Promise<Registration | undefined> {
+  const regs = await listRegistrations();
+  return regs.find((r) => r.id === id);
+}
+
+export async function paymentIntentFor(id: string): Promise<string | null> {
+  const r = await (await db()).prepare("SELECT stripe_payment_intent AS pi FROM registrations WHERE id = ?").bind(id).first<{ pi: string | null }>();
+  return r?.pi ?? null;
+}
+
+/** Pending registrations whose 30-minute hold ran out become "expired". */
+export async function sweepHolds() {
+  await (await db())
+    .prepare("UPDATE registrations SET status = 'expired' WHERE status = 'pending' AND hold_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+    .run();
+}
+
+// ---- Abuse limits ----
+
+const hourAgo = () => new Date(Date.now() - 3600_000).toISOString();
+
+export async function recentInquiries(email: string): Promise<{ all: number; mine: number }> {
+  const d = await db();
+  const since = hourAgo();
+  const a = await d.prepare("SELECT COUNT(*) AS n FROM inquiries WHERE created_at > ?").bind(since).first<{ n: number }>();
+  const m = await d.prepare("SELECT COUNT(*) AS n FROM inquiries WHERE created_at > ? AND lower(email) = lower(?)").bind(since, email).first<{ n: number }>();
+  return { all: a?.n ?? 0, mine: m?.n ?? 0 };
+}
+
+export async function recentHolds(email: string): Promise<number> {
+  const r = await (await db())
+    .prepare("SELECT COUNT(*) AS n FROM registrations WHERE created_at > ? AND status = 'pending' AND lower(parent_email) = lower(?)")
+    .bind(hourAgo(), email)
+    .first<{ n: number }>();
+  return r?.n ?? 0;
 }

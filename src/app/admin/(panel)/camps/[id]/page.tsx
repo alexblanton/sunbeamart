@@ -31,6 +31,8 @@ export default async function EditCamp({ params }: { params: Promise<{ id: strin
           <select id="season" name="season" defaultValue={c?.season ?? "Summer"}><option>Summer</option><option>Fall</option></select></div>
         <div className="field"><label htmlFor="where">Location</label><input id="where" name="where" defaultValue={c?.where} /></div>
         <div className="field"><label htmlFor="dates">Dates</label><input id="dates" name="dates" defaultValue={c?.dates} placeholder="e.g. June 2–4" /></div>
+        <div className="field"><label htmlFor="startDate">First day</label><input id="startDate" name="startDate" type="date" defaultValue={c?.startDate} /><span className="small">Used to schedule reminder emails.</span></div>
+        <div className="field"><label htmlFor="endDate">Last day</label><input id="endDate" name="endDate" type="date" defaultValue={c?.endDate} /></div>
         <div className="field"><label htmlFor="time">Time</label><input id="time" name="time" defaultValue={c?.time} placeholder="e.g. 9:30 am – noon" /></div>
         <div className="field"><label htmlFor="ages">Ages</label><input id="ages" name="ages" defaultValue={c?.ages === "[AGES]" ? "" : c?.ages} placeholder="e.g. 5–10" /></div>
         <div className="field"><label htmlFor="price">Price per camper ($)</label><input id="price" name="price" inputMode="decimal" defaultValue={c ? c.priceCents / 100 : ""} /></div>

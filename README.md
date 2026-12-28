@@ -2,7 +2,7 @@
 
 New site for Sunbeam Art House: promote camps and events, take registrations and payments directly.
 
-This is the **first demo**. It runs on Cloudflare Workers with a D1 database, and uses a demo checkout.
+This is the **first demo**. It runs on Cloudflare Workers with a D1 database, with Stripe checkout and Resend email ready to switch on.
 
 ## What works today
 
@@ -11,14 +11,27 @@ This is the **first demo**. It runs on Cloudflare Workers with a D1 database, an
 - Contact and party request forms
 - Admin at `/admin`: add and edit camps, registrations roster with refund, request inbox, reminders overview
 
-## What is still a stand-in
+## Turning on payments and email
 
-| Area | Demo behavior | Planned |
-| --- | --- | --- |
-| Payment | "Paid (demo)", no card is charged | Stripe Checkout |
-| Reminder emails | Listed, not sent | Resend or Postmark, hourly scheduled job |
-| Prices, ages, waiver, founder bio | Sample values and `[PLACEHOLDERS]` | Real details from Sunbeam |
-| Photo upload in admin | Pick from existing photos | R2 upload |
+Each piece is off until its setting exists, so the site is safe to deploy first. Set secrets with `npx wrangler secret put NAME` (or in the dashboard under Worker > Settings > Variables and Secrets); plain values go in `wrangler.jsonc` `vars`.
+
+| Setting | What it does |
+| --- | --- |
+| `STRIPE_SECRET_KEY` (secret) | Turns on Stripe Checkout. Use the `sk_test_...` key first. Without it, production registration is **closed** (it says "online registration isn't open yet") rather than giving away free seats. Branch previews and local dev use a no-card demo checkout instead. |
+| `STRIPE_WEBHOOK_SECRET` (secret) | Stripe dashboard > Developers > Webhooks > add endpoint `https://<site>/api/stripe/webhook`, events `checkout.session.completed` and `checkout.session.expired`; paste its signing secret. Without it, nobody can be marked paid. |
+| `RESEND_API_KEY` (secret), `EMAIL_FROM` | Turns on confirmation and reminder emails. `EMAIL_FROM` like `Sunbeam Art House <hello@yourdomain>` must be on a domain verified in Resend. |
+| `OWNER_EMAIL`, `EMAIL_REPLY_TO` | Optional: where new-registration and new-message alerts go, and where family replies go. |
+| `SITE_URL` | Optional: the public address (e.g. `https://sunbeamart.com`), used for Stripe return links and share tags. |
+
+How it works: a family fills in the wizard, a pending registration holds their seats for 30 minutes, and they pay on Stripe's page. Stripe's webhook marks the registration paid and sends the confirmation. An hourly job (`src/worker.ts`) frees expired holds and sends the "what to bring", "day before" and "thank you" emails for camps that have a first and last day set. The wording of each email is edited in Admin > Reminders. Refunds in the admin refund the card through Stripe first.
+
+Forms have a hidden honeypot field plus limits (3 messages per email and 30 per hour for the whole site, 4 open checkouts per email per hour).
+
+## Still to do
+
+- Real prices, ages, founder bio, waiver text and the other `[PLACEHOLDERS]` (edit camps in the admin; page text is in `src/app`).
+- R2 photo uploads in the admin (R2 must first be enabled in the Cloudflare dashboard).
+- Custom domain.
 
 ## Run it locally
 
@@ -51,7 +64,7 @@ The Worker is `sunbeam-arthouse` (connected to this repo through Workers Builds)
 ```bash
 npx wrangler login
 npm run deploy             # build + upload; preview URL is sunbeam-arthouse.<account>.workers.dev
-npm run db:migrate         # only when a new file is added under migrations/ (production database)
+npm run db:migrate         # run this once for 0003_reminders.sql; afterwards only when a new file is added under migrations/ (production database)
 npm run db:migrate:preview # same, for the preview database (sunbeam-db-preview) used by PR branch previews
 ```
 

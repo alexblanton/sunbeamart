@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sunbeam-arthouse",
-  "main": ".open-next/worker.js",
+  "main": "src/worker.ts",
   // No "build" here: wrangler hands `deploy` to OpenNext before running it. Workers Builds
   // builds in the postinstall step instead (scripts/workers-ci-build.mjs); locally use `npm run deploy`.
   "compatibility_date": "2026-11-01",
@@ -11,6 +11,8 @@
     { "binding": "DB", "database_name": "sunbeam-db", "database_id": "8a2d5482-53a6-4f06-bb83-119cc1a2948f", "migrations_dir": "migrations" }
   ],
   "preview_urls": true,
+  // Hourly: free expired seat holds and send scheduled reminder emails (src/worker.ts).
+  "triggers": { "crons": ["0 * * * *"] },
   "observability": { "enabled": true },
   // Admin sign-in (see src/lib/auth.ts): Cloudflare Access app for /admin on sunbeam-arthouse.alex-blanton.workers.dev.
   // Team domain is under Zero Trust > Settings; the AUD tag is the Access app's "Application Audience (AUD) Tag".

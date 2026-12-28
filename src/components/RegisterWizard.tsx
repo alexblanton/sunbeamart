@@ -73,7 +73,8 @@ export function RegisterWizard(p: Props) {
     };
     start(async () => {
       const r = await completeRegistration(input);
-      if (r.ok) setDone({ id: r.id, total: r.totalCents });
+      if (r.ok && r.checkoutUrl) window.location.href = r.checkoutUrl;
+      else if (r.ok) setDone({ id: r.id, total: r.totalCents });
       else setError(r.error);
     });
   }
@@ -214,7 +215,7 @@ export function RegisterWizard(p: Props) {
               <div className="nav-row">
                 {step > 0 && <button type="button" className="btn outline" disabled={pending} onClick={back}>Back</button>}
                 <button type="button" className="btn" disabled={pending} onClick={next} style={step === 0 ? { marginLeft: "auto" } : undefined}>
-                  {step === 3 ? (pending ? "Registering…" : `Register · ${money(total)}`) : "Continue"}
+                  {step === 3 ? (pending ? "One moment…" : `Continue to payment · ${money(total)}`) : "Continue"}
                 </button>
               </div>
             </>
