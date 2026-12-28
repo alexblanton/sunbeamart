@@ -13,8 +13,8 @@
   --sage: #4f5c45;
   --sage-bg: #e3e9dc;
   --field: #cfc2ae;
-  --serif: "Fraunces", Georgia, serif;
-  --sans: "DM Sans", system-ui, sans-serif;
+  --serif: var(--font-fraunces), "Fraunces", Georgia, serif;
+  --sans: var(--font-dm-sans), "DM Sans", system-ui, sans-serif;
   --gutter: 20px;
   --radius: 12px;
 }

@@ -16,6 +16,9 @@ export function ContactForm() {
     );
   return (
     <form className="form" action={action} aria-label="Contact Sunbeam Art House">
+      <div aria-hidden="true" style={{ position: "absolute", left: "-9999px", height: 0, overflow: "hidden" }}>
+        <label>Leave this empty<input name="website" tabIndex={-1} autoComplete="off" /></label>
+      </div>
       <div className="field"><label htmlFor="cn">Name</label><input id="cn" name="name" autoComplete="name" required /></div>
       <div className="field"><label htmlFor="ce">Email</label><input id="ce" name="email" type="email" autoComplete="email" required /></div>
       <div className="field"><label htmlFor="cp">Phone (optional)</label><input id="cp" name="phone" type="tel" inputMode="tel" autoComplete="tel" /></div>
@@ -51,6 +54,9 @@ export function PartyForm() {
     );
   return (
     <form className="form" action={action} aria-label="Party request">
+      <div aria-hidden="true" style={{ position: "absolute", left: "-9999px", height: 0, overflow: "hidden" }}>
+        <label>Leave this empty<input name="website" tabIndex={-1} autoComplete="off" /></label>
+      </div>
       <div className="field"><label htmlFor="pn">Your name</label><input id="pn" name="name" autoComplete="name" required /></div>
       <div className="field"><label htmlFor="pe">Email</label><input id="pe" name="email" type="email" autoComplete="email" required /></div>
       <div className="field">

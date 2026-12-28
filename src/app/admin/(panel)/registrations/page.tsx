@@ -2,8 +2,8 @@ import { AdminShell } from "@/components/AdminShell";
 import { refundAction } from "@/app/admin/actions";
 import { getCamp, listCamps, listRegistrations, money } from "@/lib/store";
 
-export default async function Registrations({ searchParams }: { searchParams: Promise<{ camp?: string }> }) {
-  const { camp: campId } = await searchParams;
+export default async function Registrations({ searchParams }: { searchParams: Promise<{ camp?: string; error?: string }> }) {
+  const { camp: campId, error } = await searchParams;
   const regs = await listRegistrations(campId);
   const camp = campId ? await getCamp(campId) : undefined;
   const allCamps = await listCamps(true);
@@ -24,6 +24,7 @@ export default async function Registrations({ searchParams }: { searchParams: Pr
           <button className="btn outline small" style={{ minHeight: 50 }}>Filter</button>
         </form>
       </div>
+      {error === "refund" && <div className="notice" role="alert"><strong>Stripe could not refund that payment.</strong> Nothing was changed. Try again, or refund it in the Stripe dashboard.</div>}
       {regs.length === 0 ? (
         <div className="notice"><h3>No registrations yet.</h3><p className="muted">Register a camper on the public site and they'll show up here.</p></div>
       ) : (
@@ -38,7 +39,7 @@ export default async function Registrations({ searchParams }: { searchParams: Pr
                   <td data-label="Notes" className="muted"><div>{r.campers.map((c) => c.notes).filter(Boolean).join("; ") || "—"}{r.pickup ? <div className="small">Pickup: {r.pickup}</div> : null}</div></td>
                   <td data-label="Texts">{r.textOptIn ? "Opted in" : "No"}</td>
                   <td data-label="Total">{money(r.totalCents)}</td>
-                  <td data-label="Status"><span className={`pill ${r.status === "paid" ? "ok" : ""}`}>{r.status === "paid" ? "Paid (demo)" : r.status[0].toUpperCase() + r.status.slice(1)}</span></td>
+                  <td data-label="Status"><span className={`pill ${r.status === "paid" ? "ok" : ""}`}>{r.status === "paid" ? "Paid" : r.status[0].toUpperCase() + r.status.slice(1)}</span></td>
                   <td className="cell-actions">{r.status === "paid" && (
                       <form action={refundAction}><input type="hidden" name="id" value={r.id} /><button className="btn outline small">Refund</button></form>
                   )}</td>
@@ -48,7 +49,7 @@ export default async function Registrations({ searchParams }: { searchParams: Pr
           </table>
         </div>
       )}
-      <p className="small">Demo data lives in memory and resets when the server restarts. Refunds will go back to the family's card through Stripe once payments are connected.</p>
+      <p className="small">Refunds go back to the family's card through Stripe. Pending means a family is on the payment page (seats are held for 30 minutes).</p>
     </AdminShell>
   );
 }
